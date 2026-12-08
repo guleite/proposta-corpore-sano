@@ -120,40 +120,64 @@
   }
   drawSpine(1);
 
-  /* ---------- Codex de tratamentos ---------- */
-  const entries = $$('.entry');
-  entries.forEach(entry => {
-    const row = $('.entry-row', entry);
-    row.addEventListener('click', () => {
-      const open = !entry.classList.contains('is-open');
-      entries.forEach(e => { e.classList.remove('is-open'); $('.entry-row', e).setAttribute('aria-expanded', 'false'); });
-      if (open) { entry.classList.add('is-open'); row.setAttribute('aria-expanded', 'true'); }
-      floatEl.classList.remove('is-on');
+  /* ---------- Tratamentos: relógio de sol ---------- */
+  const dial = $('[data-dial]');
+  const dItems = $$('.dial-item', dial);
+  const dImgs = $$('.dial-core img', dial);
+  const dPanels = $$('.tr-panel');
+  const dCount = $('[data-dial-count]');
+  const NT = dItems.length, STEP = 360 / NT;
+  let trRot = 0, trCur = 0, touched = false;
+  const setRot = v => dial.style.setProperty('--trRot', v + 'deg');
+  function goTr(i, focus) {
+    i = ((i % NT) + NT) % NT;
+    let target = -i * STEP;
+    target += Math.round((trRot - target) / 360) * 360;
+    trRot = target; setRot(trRot); trCur = i;
+    dItems.forEach((b, k) => { b.setAttribute('aria-selected', k === i); b.tabIndex = k === i ? 0 : -1; });
+    dImgs.forEach((im, k) => { im.classList.toggle('is-on', k === i); if (Math.abs(k - i) <= 1) im.loading = 'eager'; });
+    dPanels.forEach((p, k) => { const on = k === i; p.inert = !on; p.setAttribute('aria-hidden', !on); p.classList.toggle('is-on', on); });
+    dCount.textContent = `${i + 1} de ${NT}`;
+    if (focus) dItems[i].focus({ preventScroll: true });
+  }
+  const stopAuto = () => { touched = true; };
+  dItems.forEach((b, i) => {
+    b.addEventListener('click', e => { if (dragMoved) { e.preventDefault(); return; } stopAuto(); goTr(i); });
+    b.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); stopAuto(); goTr(trCur + 1, true); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); stopAuto(); goTr(trCur - 1, true); }
     });
   });
-  const floatEl = $('[data-float]');
-  const floatImg = $('img', floatEl);
-  let fx = 0, fy = 0, tx = 0, ty = 0, floating = false;
-  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  if (fine && !reduce) {
-    entries.forEach(entry => {
-      const row = $('.entry-row', entry);
-      row.addEventListener('mouseenter', () => {
-        if (entry.classList.contains('is-open')) return;
-        floatImg.src = entry.dataset.img;
-        floatEl.classList.add('is-on');
-      });
-      row.addEventListener('mouseleave', () => floatEl.classList.remove('is-on'));
-    });
-    addEventListener('mousemove', e => { tx = e.clientX + 28; ty = e.clientY - 140; });
-    (function loop() {
-      fx += (tx - fx) * 0.14; fy += (ty - fy) * 0.14;
-      floatEl.style.transform = `translate(${fx}px, ${fy}px)`;
-      requestAnimationFrame(loop);
-    })();
-    // pré-carrega
-    entries.forEach(e => { const i = new Image(); i.src = e.dataset.img; });
-  }
+  $('[data-tr-next]').addEventListener('click', () => { stopAuto(); goTr(trCur + 1); });
+  $('[data-tr-prev]').addEventListener('click', () => { stopAuto(); goTr(trCur - 1); });
+
+  // arrastar para girar
+  let dragging = false, dragMoved = false, startAng = 0, startRot = 0, lastAng = 0, acc = 0;
+  const angOf = e => { const r = dial.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+  dial.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragging = true; dragMoved = false; startAng = lastAng = angOf(e); startRot = trRot; acc = 0;
+  });
+  addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const a = angOf(e);
+    let dlt = a - lastAng; if (dlt > 180) dlt -= 360; if (dlt < -180) dlt += 360;
+    lastAng = a; acc += dlt;
+    if (!dragMoved && Math.abs(acc) > 4) { dragMoved = true; dial.classList.add('is-drag'); try { dial.setPointerCapture(e.pointerId); } catch (_) {} stopAuto(); }
+    if (dragMoved) { trRot = startRot + acc; setRot(trRot); }
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (dragMoved) { dial.classList.remove('is-drag'); goTr(Math.round(-trRot / STEP)); setTimeout(() => { dragMoved = false; }, 0); }
+  };
+  addEventListener('pointerup', endDrag);
+  addEventListener('pointercancel', endDrag);
+
+  // giro automático lento enquanto ninguém mexe
+  let dialVisible = false;
+  new IntersectionObserver(es => es.forEach(e => { dialVisible = e.isIntersecting; }), { threshold: .45 }).observe(dial);
+  if (!reduce) setInterval(() => { if (dialVisible && !touched && modal.hidden) goTr(trCur + 1); }, 4800);
 
   /* ---------- Aparelhos ---------- */
   $$('.draw path, .draw circle').forEach(p => p.setAttribute('pathLength', '1'));
